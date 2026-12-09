@@ -602,3 +602,19 @@ table.dataTable.table-striped tbody tr:nth-child(odd) {
 .gene-select .form-group {
   margin-bottom: 0;
 }
+
+/* "Coming soon" notice in place of a tab's content */
+.coming-soon {
+  text-align: center;
+  padding: 3rem 1rem;
+  color: #154734;
+}
+
+.coming-soon h4 {
+  font-family: 'Merriweather', serif;
+}
+
+.coming-soon p {
+  margin: 0;
+  color: #475569;
+}

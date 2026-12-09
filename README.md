@@ -33,8 +33,10 @@ It takes about 20 seconds. Afterwards `Dashboard/` is ready to run or deploy.
    |---|---|
    | `tree.newick` | StrainHub phylogeographic dispersal network (RAxML best tree; tip labels must match `FASTA ID`) |
    | `tree.svg` | Phylogenetic Tree tab (export it from iTOL) |
+   | `tree_other_species.svg` | Phylogenetic Tree tab, second tree: the same gene with other *Anopheles* species |
+   | `haplotype_network.svg` | Haplotype Network tab, first figure: the median-joining network |
 
-   Without them, those two panels show a note saying what's missing.
+   Without them, those panels show a note saying what's missing. The figures must be SVG so they can be zoomed; a PDF can be converted once with PyMuPDF (`pymupdf.open("fig.pdf")[0].get_svg_image(text_as_path=True)`).
 4. Run the build. The gene appears in the dashboard's gene dropdown, named after its folder, with the map legend titled after its column.
 
 The sheet needs at least `Year`, `Country`, `Latitude`, `Longitude`, `City/Town`, `County/State` and the genotype column, plus `FASTA ID` if you add a tree. Excel-style headers (`City/Town`, `FASTA ID`) and R-style headers (`City.Town`, `FASTA.ID`) both work.
@@ -103,7 +105,9 @@ VIA/
 │   │   └── COI/
 │   │       ├── metadata.csv
 │   │       ├── tree.newick
-│   │       └── tree.svg
+│   │       ├── tree.svg
+│   │       ├── tree_other_species.svg
+│   │       └── haplotype_network.svg
 │   ├── MTM_INVASIVE_VECTOR_SPECIES_*.xlsx   ← newest one is used
 │   ├── Genomics_stats.xlsx    ← WGS + ddRAD statistics (optional)
 │   ├── geocode_cache.csv      ← created by the build when it geocodes
@@ -160,11 +164,12 @@ Wherever it runs, the server needs outbound internet for PubMed and map tiles.
 
 ## Using the App
 
-- **Genetic Diversity** menu (top of the page) — chooses which gene's data (COI by default) drives the map, year range, tree, and networks.
-- **Dispersal Network** and **Haplotype Network** — the phylogeographic dispersal network (StrainHub) and the country haplotype-sharing network, on separate tabs. In the haplotype network, dashed red edges were found in fewer than 95% of 1,000 repeated subsamples.
+- **Genetic Diversity** menu (top of the page) — chooses which gene's data (COI by default) drives the map, year range, tree, and networks. **Coming soon** is a placeholder: the tree and network tabs show a notice that they will switch to new genes later, and the map keeps the last real gene.
+- **Dispersal Network** — the phylogeographic dispersal network (StrainHub).
+- **Haplotype Network** — the median-joining haplotype network first, then the country haplotype-sharing network. In the sharing network a link is drawn if it appears in any of 1,000 repeated subsamples; thickness is the shared haplotypes in the displayed subsample, and dashed red links appeared in fewer than 95% of the subsamples.
 - **Pie charts** — one per collection site, split by haplotype. Click one for a breakdown; with Shipping Routes on, that country's routes turn red.
 - **Show on map** (above the map) — Haplotype (the pie charts), WGS or ddRAD. The WGS and ddRAD layers draw a circle per location, coloured yellow→red by nucleotide diversity (π); click one for its π, Tajima's D, Fst and sample counts. The temporal filter applies to haplotypes only.
-- **Phylogenetic tree** — scroll or use + / − to zoom, drag to pan.
+- **Phylogenetic Tree** — the COI tree, and below it the same tree with other *Anopheles* species. Scroll or use + / − to zoom, drag to pan.
 - **The VIA logo/name** — returns to the map from any tab.
 - **Temporal filter** — exact year, up to a year (with playback), a range, or all years.
 - **Map layers** — Base / Satellite, plus Land Use (Mapbox), Country Status, Railways and Shipping Routes.

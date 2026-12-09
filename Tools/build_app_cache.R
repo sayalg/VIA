@@ -13,6 +13,8 @@
 #                                          ("P47Rec Genotype" for P47rec)  (required)
 #   Input_Files/genes/<GENE>/tree.newick   RAxML best tree                (optional)
 #   Input_Files/genes/<GENE>/tree.svg      iTOL export of that tree       (optional)
+#   Input_Files/genes/<GENE>/tree_other_species.svg  tree with other Anopheles (optional)
+#   Input_Files/genes/<GENE>/haplotype_network.svg   median-joining network    (optional)
 #   Input_Files/MTM_INVASIVE_*.xlsx        newest file is used
 #   Input_Files/africa_railways_raw.rds    <- Railway_Extraction/prepare_africa_railways.R
 #   Input_Files/shipping_routes_raw.rds    <- Shipping_Extraction/prepare_shipping_routes.R
@@ -22,7 +24,7 @@
 #   Dashboard/data/genes.rds               per gene: map table, palette, networks
 #   Dashboard/data/map_layers.rds          country status, pre-serialised GeoJSON, genomic statistics
 #   Dashboard/data/pubmed_snapshot.rds     Literature tab seed (left as-is if offline)
-#   Dashboard/www/genes/<GENE>/tree.svg    copied from the gene folder
+#   Dashboard/www/genes/<GENE>/*.svg       the figures above, copied from the gene folder
 #   Input_Files/geocode_cache.csv          addresses already looked up — commit it
 #
 # Every folder under Input_Files/genes/ becomes an entry in the app's gene
@@ -314,11 +316,12 @@ build_strainhub <- function(md, tree_file) {
   list(nodes = nodes, edges = edges)
 }
 
-# Haplotype-sharing network between countries, with edge stability. The drawn
-# network is one random subsample (up to `cap` sequences per country-year, seed
-# 123). An edge's stability is how often it reappears across `n_iter` repeated
-# subsamples (seed 2026); edges seen in fewer than `stable_cut` of them are
-# dashed red. Same method as Scripts/Hapdiversitycalculation.R, section 6.
+# Haplotype-sharing network between countries, with edge stability. Thickness is
+# the shared haplotypes in one random subsample (up to `cap` sequences per
+# country-year, seed 123). An edge is drawn if it appears in at least one of
+# `n_iter` repeated subsamples (seed 2026), and is dashed red if it appears in
+# fewer than `stable_cut` of them. Same method as Scripts/Hapdiversitycalculation.R,
+# section 6.
 build_country_net <- function(md, cap = 20, n_iter = 1000, stable_cut = 0.95,
                               base_seed = 123, iter_seed = 2026) {
   clean <- md %>%
@@ -352,15 +355,18 @@ build_country_net <- function(md, cap = 20, n_iter = 1000, stable_cut = 0.95,
     base = base[pairs], recovery = over(function(x) mean(x > 0)),
     med = over(median), lo = over(min), hi = over(max),
     stringsAsFactors = FALSE
-  ) %>% filter(base > 0)   # only edges in the displayed subsample are drawn
+  ) %>% filter(recovery > 0)   # every link seen in at least one subsample is drawn
 
   links <- edges %>%
     transmute(
       from, to,
-      value  = base,                          # thickness = shared haplotypes
+      value  = pmax(base, 1),                 # thickness = shared haplotypes; links absent
+                                              # from the displayed draw get a thin line
       dashes = recovery < stable_cut,
       color  = ifelse(recovery < stable_cut, "rgba(200,60,40,0.85)", "rgba(100,100,100,0.45)"),
-      title  = paste0("Shared haplotypes (displayed subsample): ", base,
+      title  = paste0(ifelse(base > 0,
+                             paste0("Shared haplotypes (displayed subsample): ", base),
+                             "Not present in the displayed subsample"),
                       "<br>Median across subsamples: ", med, " (range ", lo, " to ", hi, ")",
                       "<br>Recovered in ", round(100 * recovery, 1), "% of subsamples")
     )
@@ -420,14 +426,17 @@ for (g in all_genes) {
   tree_file <- file.path(dir, "tree.newick")
   strainhub <- if (file.exists(tree_file)) build_strainhub(md, tree_file) else NULL
 
-  # ---- Tree figure ----
-  svg <- file.path(dir, "tree.svg")
-  tree_svg <- NULL
-  if (file.exists(svg)) {
+  # ---- Figures (all optional): copied next to the app, path stored per gene ----
+  copy_figure <- function(file) {
+    from <- file.path(dir, file)
+    if (!file.exists(from)) return(NULL)
     dir.create(file.path(WWW_GENES, gene), recursive = TRUE, showWarnings = FALSE)
-    file.copy(svg, file.path(WWW_GENES, gene, "tree.svg"), overwrite = TRUE)
-    tree_svg <- paste0("genes/", gene, "/tree.svg")
+    file.copy(from, file.path(WWW_GENES, gene, file), overwrite = TRUE)
+    paste0("genes/", gene, "/", file)
   }
+  tree_svg       <- copy_figure("tree.svg")
+  tree_other_svg <- copy_figure("tree_other_species.svg")
+  haplo_net_svg  <- copy_figure("haplotype_network.svg")
 
   genes[[gene]] <- list(
     marker_label    = g$label,   # legend title: "Haplotypes", "P47Rec Genotype", ...
@@ -437,7 +446,9 @@ for (g in all_genes) {
     city_to_country = setNames(ctc$Country, ctc$City.Town),
     strainhub       = strainhub,
     country_net     = build_country_net(md),
-    tree_svg        = tree_svg
+    tree_svg        = tree_svg,
+    tree_other_svg  = tree_other_svg,   # tree with other Anopheles species
+    haplo_net_svg   = haplo_net_svg     # median-joining haplotype network
   )
 
   message(sprintf("  %-8s %4d samples on map, coloured by '%s' | StrainHub %s | tree figure %s",

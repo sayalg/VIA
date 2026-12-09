@@ -10,9 +10,10 @@
 ##    edge weight ranges, and the distribution of Hd across iterations.
 ## 4. Calculates rarefied Hd (equal n per country) as a sensitivity check.
 ## 5. Tests whether network connectivity tracks sequence count per country.
-## 6. Draws the country haplotype-sharing network with edge stability: edges
-##    recovered in fewer than 95% of the subsamples are dashed red. Saved as an
-##    interactive HTML page plus a CSV of per-edge recovery.
+## 6. Draws the country haplotype-sharing network with edge stability: every link
+##    seen in at least one subsample is drawn, and links recovered in fewer than
+##    95% of the subsamples are dashed red. Saved as an interactive HTML page plus
+##    a CSV of per-edge recovery.
 ##
 ## Edit the CONFIG block if needed, then run the whole script.
 ## ---------------------------------------------------------------------------
@@ -226,7 +227,9 @@ write.csv(conn, file.path(out_dir, "connectivity_vs_sample_size.csv"), row.names
 ## ---- 6. Country network with edge stability --------------------------------
 ## The country haplotype-sharing network, with each edge styled by how often it
 ## reappears across repeated subsamples: solid grey edges were recovered in at
-## least `stable_cut` of them, dashed red edges in fewer. Uses the tidy data
+## least `stable_cut` of them, dashed red edges in fewer. Every link seen in at
+## least one subsample is drawn; thickness is the shared haplotypes in the
+## displayed subsample (a thin line if the link is absent from it). Uses the tidy data
 ## above and the CONFIG settings. The repeats here use `iter_seed`, so the
 ## recovery values differ slightly from section 3 (which uses `seed`); the
 ## network figure uses these.
@@ -284,16 +287,19 @@ net_nodes <- data.frame(country = countries, stringsAsFactors = FALSE) |>
          title = paste0("<b>", country, "</b><br>Sequences in displayed subsample: ", n_sub,
                         "<br>Sequences in full dataset: ", n_full))
 
-## Edges shown are those in the displayed subsample, styled by stability.
+## Edges shown are every link seen in at least one subsample, styled by stability.
 net_links <- net_edges |>
-  filter(base_weight > 0) |>
+  filter(recovery > 0) |>
   transmute(
     from   = country_a,
     to     = country_b,
-    value  = base_weight,                    # thickness = shared haplotypes
+    value  = pmax(base_weight, 1),           # thickness = shared haplotypes; links absent
+                                             # from the displayed draw get a thin line
     dashes = recovery < stable_cut,
     color  = ifelse(recovery < stable_cut, "rgba(200,60,40,0.85)", "rgba(100,100,100,0.45)"),
-    title  = paste0("Shared haplotypes (displayed subsample): ", base_weight,
+    title  = paste0(ifelse(base_weight > 0,
+                           paste0("Shared haplotypes (displayed subsample): ", base_weight),
+                           "Not present in the displayed subsample"),
                     "<br>Median across subsamples: ", weight_median,
                     " (range ", weight_min, " to ", weight_max, ")",
                     "<br>Recovered in ", round(100 * recovery, 1), "% of subsamples")
@@ -317,9 +323,11 @@ legend_edges <- data.frame(
 
 net_vis <- visNetwork(net_nodes, net_links,
                       main    = "An. stephensi: Country Connectivity",
-                      submain = paste0("Edges show shared haplotypes in one random subsample; ",
-                                       "dashed red edges appeared in fewer than ",
-                                       100 * stable_cut, "% of ", n_iter, " subsamples")) |>
+                      submain = paste0("Edges connect countries sharing a haplotype in at least one of ",
+                                       format(n_iter, big.mark = ","), " subsamples; thickness shows ",
+                                       "shared haplotypes in the displayed subsample; dashed red edges ",
+                                       "were recovered in fewer than ", 100 * stable_cut, "% of ",
+                                       format(n_iter, big.mark = ","), " subsamples")) |>
   visIgraphLayout(layout = "layout_with_fr", randomSeed = 123) |>
   visOptions(highlightNearest = TRUE, nodesIdSelection = TRUE) |>
   visEdges(smooth = TRUE) |>

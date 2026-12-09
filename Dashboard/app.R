@@ -245,6 +245,61 @@ add_pi_circles <- function(proxy, pts, digits) {
                                       transform = function(x) sort(x, decreasing = TRUE)))
 }
 
+# The "Coming soon" entry in the Genetic Diversity menu: the tree and network tabs
+# swap their content for this notice. (The map keeps showing the last real gene.)
+coming_soon_notice <- function() conditionalPanel(
+  condition = "input.selected_gene === 'coming_soon'",
+  card(
+    class = "coming-soon",
+    card_body(
+      tags$h4(icon("hourglass-half"), " Coming soon"),
+      tags$p("This tab will show results for additional genes in the future. For now, choose ",
+             tags$b("COI"), " in the Genetic Diversity menu to see its tree and networks.")
+    )
+  )
+)
+
+# Content of a tab that follows the selected gene (hidden under "Coming soon").
+gene_only <- function(...) conditionalPanel(
+  condition = "input.selected_gene !== 'coming_soon'",
+  ...
+)
+
+# Card body for a zoomable SVG figure (scroll/+/- to zoom, drag to pan; treeZoom()
+# in the page head does the work). `fit_width` opens a very tall figure at
+# readable size from its top instead of shrunk to fit.
+zoom_figure <- function(id, svg, title, download, fit_width = FALSE) tagList(
+  card_header(
+    title,
+    tags$a(
+      href     = svg,
+      download = download,
+      class    = "btn btn-sm btn-outline-primary float-end",
+      icon("download"), " Download SVG"
+    )
+  ),
+  tags$div(
+    id = id, class = "tree-zoom",
+    tags$div(class = "tree-zoom-view"),
+    tags$div(
+      class = "tree-zoom-btns",
+      tags$button(type = "button", `data-zoom` = "1.5", title = "Zoom in", "+"),
+      tags$button(type = "button", `data-zoom` = "0.667", title = "Zoom out", "−"),
+      tags$button(type = "button", `data-zoom` = "reset", title = "Back to the starting view", "Reset")
+    )
+  ),
+  tags$script(HTML(sprintf("treeZoom('%s', '%s', %s);", id, svg, if (fit_width) "true" else "false")))
+)
+
+# Shown in place of a figure the gene's folder doesn't have yet.
+figure_missing <- function(title, gene, file) tagList(
+  card_header(title),
+  tags$p(class = "help-text", style = "padding: 24px;",
+         "No figure for ", gene, " yet. Put it at ",
+         tags$code(paste0("Input_Files/genes/", gene, "/", file)),
+         " and rerun ", tags$code("Rscript Tools/build_app_cache.R"), ".")
+)
+
 # Description card text for the tree and network tabs.
 explainer <- function(description, how, glossary) tagList(
   tags$p(class = "help-text", description),
@@ -550,7 +605,7 @@ ui <- page_navbar(
 
        // Pan/zoom for the tree figure. The SVG is inlined and zoomed by editing
        // its viewBox, so it stays sharp at any zoom and only the visible part is drawn.
-       function treeZoom(boxId, src) {
+       function treeZoom(boxId, src, fitWidth) {
          var box = document.getElementById(boxId);
          fetch(src).then(function(r) { return r.text(); }).then(function(txt) {
            var view = box.querySelector('.tree-zoom-view');
@@ -560,6 +615,11 @@ ui <- page_navbar(
            if (!svg.getAttribute('viewBox')) svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
            var home = svg.getAttribute('viewBox').split(/[ ,]+/).map(Number), vb = home.slice();
            svg.removeAttribute('width'); svg.removeAttribute('height');
+           if (fitWidth) {   // very tall figure: start at full width, from the top
+             var r0 = view.getBoundingClientRect();
+             home = [home[0], home[1], home[2], Math.min(home[3], home[2] * r0.height / r0.width)];
+             vb = home.slice(); svg.setAttribute('viewBox', home.join(' '));
+           }
            function set(v) { vb = v; svg.setAttribute('viewBox', v.join(' ')); }
            function toSvg(cx, cy) {                       // screen -> SVG coordinates
              var p = svg.createSVGPoint(); p.x = cx; p.y = cy;
@@ -605,7 +665,7 @@ ui <- page_navbar(
       selectInput(
         "selected_gene",
         label    = NULL,
-        choices  = names(genes),
+        choices  = c(setNames(names(genes), names(genes)), "Coming soon" = "coming_soon"),
         selected = if ("COI" %in% names(genes)) "COI" else names(genes)[1],
         width    = "120px"
       )
@@ -738,188 +798,287 @@ ui <- page_navbar(
     )
   ),
 
-  # ---- Tab 2: Phylogenetic Tree -----------------------------------------------
-  nav_panel(
-    title = tags$span(icon("tree"), "Phylogenetic Tree"),
-    value = "tree_tab",
-    layout_columns(
-      col_widths = c(3, 9),
-
-      card(
-        card_header(tags$span(icon("circle-info"), " About this Tree")),
-        class = "controls-card",
-        explainer(
-          tagList(
-            "Maximum likelihood phylogenetic tree of ", tags$em("Anopheles stephensi"), " COI
-            sequences. This family tree shows how mosquitoes from different places are related,
-            based on one short stretch of mitochondrial DNA (the COI gene). It was inferred with
-            RAxML and drawn with iTOL. Scroll or use the + and − buttons to zoom, drag to move
-            around, and use Download SVG to save the full figure."
-          ),
-          tags$p(
-            "Each tip (end of a branch) is one sequenced mosquito, labelled with its sample ID and
-            country. Up to 20 mosquitoes per country and year are included, so heavily sampled
-            places don't dominate the tree. Tips that sit close together have more similar
-            sequences, and mosquitoes that share a haplotype sit side by side. Groups of tips that
-            share a common branch point are called clades; think of them as extended families of
-            related sequences. Longer branches mean more DNA differences between sequences.
-            Numbers at branch points show how strongly the data support that grouping, with higher
-            values meaning more confidence."
-          ),
-          list(
-            "Phylogenetic tree" = "A diagram of evolutionary relationships, like a family tree.
-              Sequences that share a more recent common ancestor sit closer together.",
-            "COI" = "A gene in mosquito mitochondria (the cell's energy-producing structures) that
-              is read in many species. It changes slowly enough to compare populations and is
-              inherited only from the mother, so the tree traces maternal lineages.",
-            "Haplotype" = "One distinct version of a DNA sequence. Many mosquitoes can share the
-              same haplotype.",
-            "Clade" = "A branch and everything that descends from it: a group of sequences that
-              likely share a common ancestor.",
-            "Branch length" = "The amount of genetic change between points on the tree. It
-              reflects DNA differences, not distance in kilometres or years.",
-            "Maximum likelihood" = "A statistical method that tests many possible trees and picks
-              the one that best explains the observed DNA differences.",
-            "Bootstrap support" = "The numbers at branch points: a confidence score from repeating
-              the analysis on resampled data. Higher values mean a grouping appeared more
-              consistently.",
-            "iTOL" = "Interactive Tree Of Life, the web tool used to draw this figure."
-          )
-        )
-      ),
-
-      card(
-        full_screen = TRUE,
-        uiOutput("tree_view")
-      )
-    )
-  ),
-
-  # ---- Tab 3: Dispersal Network ----------------------------------------------------
+  # ---- Tab 2: Dispersal Network ----------------------------------------------------
   nav_panel(
     title = tags$span(icon("circle-nodes"), "Dispersal Network"),
     value = "network_tab",
 
-    layout_columns(
-      col_widths = c(3, 9),
+    coming_soon_notice(),
+    gene_only(
+      layout_columns(
+        col_widths = c(3, 9),
 
-      # Wording follows the reviewer responses: arrows are inferred country changes
-      # on the COI tree, not observed movement, and the betweenness ranking is not
-      # stable under resampling, so no country is called a hub.
-      card(
-        card_header(tags$span(icon("circle-info"), " About this Network")),
-        class = "controls-card",
-        explainer(
-          tagList(
-            "This network uses one mitochondrial gene (COI) to estimate which countries ",
-            tags$em("An. stephensi"), " lineages may have moved between. Each circle is a country.
-            Each arrow points from the country inferred for a lineage's ancestor on the COI tree to
-            the country where its descendants were sampled, and thicker arrows mean that change was
-            inferred more often. Larger circles have higher betweenness centrality: they lie
-            between many other countries in this network. These are hypotheses drawn from genetic
-            patterns, not observed movements of mosquitoes."
-          ),
-          tags$ul(
-            tags$li(tags$b("Circles: "), "many of the network's shortest routes between other
-                    countries pass through this country."),
-            tags$li(tags$b("Arrows: "), "the tree repeatedly places an ancestor in one country
-                    and its descendants in the other, in that direction. Hover over an arrow for
-                    the count."),
-            tags$li(tags$b("Arrow direction: "), "from the inferred ancestral country toward the
-                    country where descendants were sampled."),
-            tags$li(tags$b("No arrow: "), "no change between those countries was inferred in this
-                    dataset. It does not prove there was none: countries with few samples have
-                    fewer chances to show links.")
-          ),
-          list(
-            "Node" = "A country in the dataset.",
-            "Arrow" = "An inferred change of country between an ancestor and its descendants on the
-              COI tree: a possible dispersal pathway, not a measured movement of mosquitoes.",
-            "Arrow thickness" = "How many times that change was inferred.",
-            "Betweenness centrality" = "How often a country lies on the shortest path between two
-              other countries in this network. It reflects the network's shape, which depends on
-              which countries were sampled and how heavily. It does not measure how many mosquitoes
-              live there.",
-            "Ancestral state" = "The country inferred for a common ancestor on the family tree,
-              used to decide where a lineage came from.",
-            "Maximum parsimony" = "A method that assigns each ancestor the country that explains the
-              data with the fewest moves between countries.",
-            "COI" = "A mitochondrial gene inherited from the mother, so this network traces maternal
-              lineages only."
+        # Wording follows the reviewer responses: arrows are inferred country changes
+        # on the COI tree, not observed movement, and the betweenness ranking is not
+        # stable under resampling, so no country is called a hub.
+        card(
+          card_header(tags$span(icon("circle-info"), " About this Network")),
+          class = "controls-card",
+          explainer(
+            tagList(
+              "This network uses one mitochondrial gene (COI) to estimate which countries ",
+              tags$em("An. stephensi"), " lineages may have moved between. Each circle is a country.
+              Each arrow points from the country inferred for a lineage's ancestor on the COI tree to
+              the country where its descendants were sampled, and thicker arrows mean that change was
+              inferred more often. Larger circles have higher betweenness centrality: they lie
+              between many other countries in this network. These are hypotheses drawn from genetic
+              patterns, not observed movements of mosquitoes."
+            ),
+            tags$ul(
+              tags$li(tags$b("Circles: "), "many of the network's shortest routes between other
+                      countries pass through this country."),
+              tags$li(tags$b("Arrows: "), "the tree repeatedly places an ancestor in one country
+                      and its descendants in the other, in that direction. Hover over an arrow for
+                      the count."),
+              tags$li(tags$b("Arrow direction: "), "from the inferred ancestral country toward the
+                      country where descendants were sampled."),
+              tags$li(tags$b("No arrow: "), "no change between those countries was inferred in this
+                      dataset. It does not prove there was none: countries with few samples have
+                      fewer chances to show links.")
+            ),
+            list(
+              "Node" = "A country in the dataset.",
+              "Arrow" = "An inferred change of country between an ancestor and its descendants on the
+                COI tree: a possible dispersal pathway, not a measured movement of mosquitoes.",
+              "Arrow thickness" = "How many times that change was inferred.",
+              "Betweenness centrality" = "How often a country lies on the shortest path between two
+                other countries in this network. It reflects the network's shape, which depends on
+                which countries were sampled and how heavily. It does not measure how many mosquitoes
+                live there.",
+              "Ancestral state" = "The country inferred for a common ancestor on the family tree,
+                used to decide where a lineage came from.",
+              "Maximum parsimony" = "A method that assigns each ancestor the country that explains the
+                data with the fewest moves between countries.",
+              "COI" = "A mitochondrial gene inherited from the mother, so this network traces maternal
+                lineages only."
+            )
           )
-        )
-      ),
+        ),
 
-      card(
-        full_screen = TRUE,
-        card_header("StrainHub: Phylogeographic Dispersal Network"),
-        withSpinner(
-          visNetworkOutput("haplo_network", height = "700px"),
-          color = "#1a4f72"
+        card(
+          full_screen = TRUE,
+          card_header("StrainHub: Phylogeographic Dispersal Network"),
+          withSpinner(
+            visNetworkOutput("haplo_network", height = "700px"),
+            color = "#1a4f72"
+          )
         )
       )
     )
   ),
 
-  # ---- Tab 4: Haplotype Network -----------------------------------------------
+  # ---- Tab 3: Haplotype Network -----------------------------------------------
   nav_panel(
     title = tags$span(icon("share-nodes"), "Haplotype Network"),
     value = "haplo_tab",
 
-    layout_columns(
-      col_widths = c(3, 9),
+    coming_soon_notice(),
+    gene_only(
+      layout_columns(
+        col_widths = c(3, 9),
 
-      card(
-        card_header(tags$span(icon("circle-info"), " About this Network")),
-        class = "controls-card",
-        explainer(
-          paste(
-            "This network shows which countries share COI haplotypes. Each circle is a country,",
-            "and a line joins two countries that share at least one haplotype. The picture is one",
-            "random draw of up to 20 sequences per country and year, so heavily sampled places",
-            "don't dominate. To see which links hold up, the draw was repeated 1,000 times."
-          ),
-          tagList(
-            tags$ul(
-              tags$li(tags$b("Circles: "), "one per country. Bigger circles had more sequences in the
-                      drawn subsample; the number is in the label (n)."),
-              tags$li(tags$b("Lines: "), "two countries share a haplotype. Thicker lines mean more
-                      shared haplotypes. Hover over a line for the count, its median across subsamples,
-                      and how often it reappeared."),
-              tags$li(tags$b("Solid grey lines: "), "stable links, found in at least 95% of the
-                      repeated subsamples."),
-              tags$li(tags$b("Dashed red lines: "), "less stable links, found in fewer than 95% of
-                      the repeated subsamples. They may depend on which sequences happened to be
-                      drawn, so read them with more caution."),
-              tags$li(tags$b("No line: "), "no shared haplotype in the drawn subsample. It does not
-                      prove none exists: countries with few samples have fewer chances to show
-                      links.")
+        card(
+          card_header(tags$span(icon("circle-info"), " About this Network")),
+          class = "controls-card",
+          explainer(
+            paste(
+              "A median-joining network of the COI haplotypes. Each circle is one haplotype",
+              "(Hap1 to Hap24), sized by how many mosquitoes carry it and divided into colours by the",
+              "country where those mosquitoes were collected. Lines join haplotypes that differ by",
+              "few DNA changes. Scroll or use the + and − buttons to zoom, drag to move around."
             ),
-            tags$p("A shared haplotype means the same COI sequence was found in both countries. It
-                   does not show which way mosquitoes moved. Click a circle, or use the menu at the
-                   top left of the network, to highlight a country and its links.")
-          ),
-          list(
-            "Haplotype" = "A distinct version of the COI sequence. Mosquitoes with identical COI
-              sequences share a haplotype.",
-            "Node" = "A country in the dataset.",
-            "Edge" = "A line between two countries that share at least one haplotype.",
-            "Subsample" = "A random draw of up to 20 sequences per country and year, used so that
-              heavily sampled places don't dominate the network.",
-            "Edge stability" = "The share of the 1,000 repeated subsamples in which a link
-              appeared again. Links under 95% are drawn dashed and red.",
-            "COI" = "A mitochondrial gene inherited from the mother, so this network traces maternal
-              lineages only."
+            tags$ul(
+              tags$li(tags$b("Circles: "), "one per haplotype. A bigger circle means more mosquitoes
+                      share it (the key in the corner shows 1 and 10 samples)."),
+              tags$li(tags$b("Colours: "), "the share of that haplotype's mosquitoes found in each
+                      country. A single colour means one country; several colours mean the haplotype
+                      is shared."),
+              tags$li(tags$b("Lines and tick marks: "), "each tick mark is one DNA difference between
+                      the two haplotypes it joins. More ticks mean the haplotypes are further apart."),
+              tags$li(tags$b("Small black dots: "), "an unsampled intermediate sequence that the method
+                      infers must exist between sampled haplotypes. No mosquito with that sequence
+                      was collected.")
+            ),
+            list(
+              "Haplotype" = "One distinct version of the COI sequence. Many mosquitoes can share the
+                same haplotype.",
+              "Median-joining network" = "A diagram that links haplotypes by their DNA differences,
+                adding inferred intermediate sequences where needed. Unlike a tree, it can show
+                several possible links between haplotypes.",
+              "Median vector" = "An inferred, unsampled sequence that connects sampled haplotypes in
+                the network (the small black dots).",
+              "COI" = "A mitochondrial gene inherited from the mother, so this network traces maternal
+                lineages only."
+            )
           )
+        ),
+
+        card(
+          full_screen = TRUE,
+          uiOutput("haplo_net_view")
         )
       ),
 
-      card(
-        full_screen = TRUE,
-        card_header("An. stephensi: Country Haplotype-Sharing Network"),
-        withSpinner(
-          visNetworkOutput("country_network", height = "700px"),
-          color = "#1a4f72"
+      layout_columns(
+        col_widths = c(3, 9),
+
+        card(
+          card_header(tags$span(icon("circle-info"), " About this Network")),
+          class = "controls-card",
+          explainer(
+            paste(
+              "This network shows which countries share COI haplotypes. Each circle is a country,",
+              "and a line joins two countries that share at least one haplotype. The picture is one",
+              "random draw of up to 20 sequences per country and year, so heavily sampled places",
+              "don't dominate. To see which links hold up, the draw was repeated 1,000 times."
+            ),
+            tagList(
+              tags$ul(
+                tags$li(tags$b("Circles: "), "one per country. Bigger circles had more sequences in the
+                        drawn subsample; the number is in the label (n)."),
+                tags$li(tags$b("Lines: "), "two countries share a haplotype. Thicker lines mean more
+                        shared haplotypes. Hover over a line for the count, its median across subsamples,
+                        and how often it reappeared."),
+                tags$li(tags$b("Solid grey lines: "), "stable links, found in at least 95% of the
+                        repeated subsamples."),
+                tags$li(tags$b("Dashed red lines: "), "less stable links, found in fewer than 95% of
+                        the repeated subsamples. They may depend on which sequences happened to be
+                        drawn, so read them with more caution."),
+                tags$li(tags$b("No line: "), "no shared haplotype in the drawn subsample. It does not
+                        prove none exists: countries with few samples have fewer chances to show
+                        links.")
+              ),
+              tags$p("A shared haplotype means the same COI sequence was found in both countries. It
+                     does not show which way mosquitoes moved. Click a circle, or use the menu at the
+                     top left of the network, to highlight a country and its links.")
+            ),
+            list(
+              "Haplotype" = "A distinct version of the COI sequence. Mosquitoes with identical COI
+                sequences share a haplotype.",
+              "Node" = "A country in the dataset.",
+              "Edge" = "A line between two countries that share at least one haplotype.",
+              "Subsample" = "A random draw of up to 20 sequences per country and year, used so that
+                heavily sampled places don't dominate the network.",
+              "Edge stability" = "The share of the 1,000 repeated subsamples in which a link
+                appeared again. Links under 95% are drawn dashed and red.",
+              "COI" = "A mitochondrial gene inherited from the mother, so this network traces maternal
+                lineages only."
+            )
+          )
+        ),
+
+        card(
+          full_screen = TRUE,
+          card_header("An. stephensi: Country Haplotype-Sharing Network"),
+          withSpinner(
+            visNetworkOutput("country_network", height = "700px"),
+            color = "#1a4f72"
+          )
+        )
+      )
+    )
+  ),
+
+  # ---- Tab 4: Phylogenetic Tree -----------------------------------------------
+  nav_panel(
+    title = tags$span(icon("tree"), "Phylogenetic Tree"),
+    value = "tree_tab",
+    coming_soon_notice(),
+    gene_only(
+      layout_columns(
+        col_widths = c(3, 9),
+
+        card(
+          card_header(tags$span(icon("circle-info"), " About this Tree")),
+          class = "controls-card",
+          explainer(
+            tagList(
+              "Maximum likelihood phylogenetic tree of ", tags$em("Anopheles stephensi"), " COI
+              sequences. This family tree shows how mosquitoes from different places are related,
+              based on one short stretch of mitochondrial DNA (the COI gene). It was inferred with
+              RAxML and drawn with iTOL. Scroll or use the + and − buttons to zoom, drag to move
+              around, and use Download SVG to save the full figure."
+            ),
+            tags$p(
+              "Each tip (end of a branch) is one sequenced mosquito, labelled with its sample ID and
+              country. Up to 20 mosquitoes per country and year are included, so heavily sampled
+              places don't dominate the tree. Tips that sit close together have more similar
+              sequences, and mosquitoes that share a haplotype sit side by side. Groups of tips that
+              share a common branch point are called clades; think of them as extended families of
+              related sequences. Longer branches mean more DNA differences between sequences.
+              Numbers at branch points show how strongly the data support that grouping, with higher
+              values meaning more confidence."
+            ),
+            list(
+              "Phylogenetic tree" = "A diagram of evolutionary relationships, like a family tree.
+                Sequences that share a more recent common ancestor sit closer together.",
+              "COI" = "A gene in mosquito mitochondria (the cell's energy-producing structures) that
+                is read in many species. It changes slowly enough to compare populations and is
+                inherited only from the mother, so the tree traces maternal lineages.",
+              "Haplotype" = "One distinct version of a DNA sequence. Many mosquitoes can share the
+                same haplotype.",
+              "Clade" = "A branch and everything that descends from it: a group of sequences that
+                likely share a common ancestor.",
+              "Branch length" = "The amount of genetic change between points on the tree. It
+                reflects DNA differences, not distance in kilometres or years.",
+              "Maximum likelihood" = "A statistical method that tests many possible trees and picks
+                the one that best explains the observed DNA differences.",
+              "Bootstrap support" = "The numbers at branch points: a confidence score from repeating
+                the analysis on resampled data. Higher values mean a grouping appeared more
+                consistently.",
+              "iTOL" = "Interactive Tree Of Life, the web tool used to draw this figure."
+            )
+          )
+        ),
+
+        card(
+          full_screen = TRUE,
+          uiOutput("tree_view")
+        )
+      ),
+
+      layout_columns(
+        col_widths = c(3, 9),
+
+        card(
+          card_header(tags$span(icon("circle-info"), " About this Tree")),
+          class = "controls-card",
+          explainer(
+            HTML(paste0(
+              "The same kind of COI tree, with sequences from other <em>Anopheles</em> species ",
+              "added alongside <em>An. stephensi</em>. It shows where <em>An. stephensi</em> sits ",
+              "among its relatives. It was inferred with RAxML (GTR + gamma model, 1,000 bootstrap ",
+              "replicates) and rooted on <em>An. implexus</em>. Scroll or use the + and − buttons ",
+              "to zoom, drag to move around, and use Download SVG to save the full figure. The ",
+              "figure is very tall, so zoom in to read the labels and drag to move down."
+            )),
+            tags$p(HTML(paste0(
+              "Tips from other species are labelled with their GenBank accession, species and ",
+              "country; <em>An. stephensi</em> tips are labelled with sample ID and country, with ",
+              "up to 20 mosquitoes per country and year. Species that branch off close to the ",
+              "<em>An. stephensi</em> tips are its closest relatives in this dataset, and species ",
+              "that branch off earlier are more distant. Numbers at branch points show how ",
+              "strongly the data support that grouping."
+            ))),
+            list(
+              "Outgroup" = "A distant species used to anchor the tree and show which way time runs.
+                Here it is the mosquito An. implexus.",
+              "Species" = "Mosquitoes in the genus Anopheles can look alike but are separate
+                species. COI is widely used to tell them apart.",
+              "GTR + gamma" = "The model of DNA change used to infer the tree: it lets each type of
+                change happen at its own rate, and lets rates vary across the sequence.",
+              "Bootstrap support" = "The numbers at branch points: a confidence score from repeating
+                the analysis on resampled data. Higher values mean a grouping appeared more
+                consistently.",
+              "COI" = "A mitochondrial gene inherited from the mother, so the tree traces maternal
+                lineages only."
+            )
+          )
+        ),
+
+        card(
+          full_screen = TRUE,
+          uiOutput("tree_other_view")
         )
       )
     )
@@ -1024,7 +1183,13 @@ ui <- page_navbar(
 
 server <- function(input, output, session) {
 
-  gene <- reactive(genes[[req(input$selected_gene)]])
+  # The Genetic Diversity menu also holds "Coming soon", which isn't a gene: it
+  # keeps the last real gene selected, and the tree and network tabs show a notice.
+  last_gene <- reactiveVal(if ("COI" %in% names(genes)) "COI" else names(genes)[1])
+  observeEvent(input$selected_gene, {
+    if (input$selected_gene %in% names(genes)) last_gene(input$selected_gene)
+  })
+  gene <- reactive(genes[[last_gene()]])
 
   # Year sliders follow the selected gene's data.
   observeEvent(gene(), {
@@ -1213,52 +1378,35 @@ server <- function(input, output, session) {
   })
 
   # ==============================================================================
-  # TAB 2 — PHYLOGENETIC TREE
+  # TAB 4 — PHYLOGENETIC TREE
   # ==============================================================================
 
   output$tree_view <- renderUI({
-    name <- input$selected_gene
-    svg  <- gene()$tree_svg
-    if (is.null(svg)) {
-      return(tagList(
-        card_header(paste(name, "Maximum Likelihood Tree")),
-        tags$p(class = "help-text", style = "padding: 24px;",
-               "No tree figure for ", name, " yet. Put its iTOL export at ",
-               tags$code(paste0("Input_Files/genes/", name, "/tree.svg")),
-               " and rerun ", tags$code("Rscript Tools/build_app_cache.R"), ".")
-      ))
-    }
-    tagList(
-      card_header(
-        paste(name, "Maximum Likelihood Tree"),
-        tags$a(
-          href     = svg,
-          download = paste0("anopheles_stephensi_", name, "_tree.svg"),
-          class    = "btn btn-sm btn-outline-primary float-end",
-          icon("download"), " Download SVG"
-        )
-      ),
-      tags$div(
-        id = "tree_zoom", class = "tree-zoom",
-        tags$div(class = "tree-zoom-view"),
-        tags$div(
-          class = "tree-zoom-btns",
-          tags$button(type = "button", `data-zoom` = "1.5", title = "Zoom in", "+"),
-          tags$button(type = "button", `data-zoom` = "0.667", title = "Zoom out", "−"),
-          tags$button(type = "button", `data-zoom` = "reset", title = "Fit the whole tree", "Reset")
-        )
-      ),
-      tags$script(HTML(sprintf("treeZoom('tree_zoom', '%s');", svg)))
-    )
+    name  <- last_gene()
+    title <- paste(name, "Maximum Likelihood Tree")
+    svg   <- gene()$tree_svg
+    if (is.null(svg)) return(figure_missing(title, name, "tree.svg"))
+    zoom_figure("tree_zoom", svg, title, paste0("anopheles_stephensi_", name, "_tree.svg"))
+  })
+
+  # The same COI tree with other Anopheles species. Very tall, so it opens at
+  # readable size from the top rather than shrunk to fit.
+  output$tree_other_view <- renderUI({
+    name  <- last_gene()
+    title <- paste(name, "Maximum Likelihood Tree with Other Anopheles Species")
+    svg   <- gene()$tree_other_svg
+    if (is.null(svg)) return(figure_missing(title, name, "tree_other_species.svg"))
+    zoom_figure("tree_other_zoom", svg, title, paste0("anopheles_", name, "_tree_other_species.svg"),
+                fit_width = TRUE)
   })
 
   # ==============================================================================
-  # TABS 3 AND 4 — NETWORKS (both precomputed by Tools/build_app_cache.R)
+  # TABS 2 AND 3 — NETWORKS (both precomputed by Tools/build_app_cache.R)
   # ==============================================================================
 
   output$haplo_network <- renderVisNetwork({
     net <- gene()$strainhub
-    validate(need(net, paste0("No StrainHub network for ", input$selected_gene,
+    validate(need(net, paste0("No StrainHub network for ", last_gene(),
                               ": add tree.newick to its folder in Input_Files/genes/ and rebuild.")))
 
     visNetwork(net$nodes, net$edges,
@@ -1269,12 +1417,22 @@ server <- function(input, output, session) {
       visPhysics(solver = "repulsion", repulsion = list(nodeDistance = 200))
   })
 
+  output$haplo_net_view <- renderUI({
+    name  <- last_gene()
+    title <- paste(name, "Median-Joining Haplotype Network")
+    svg   <- gene()$haplo_net_svg
+    if (is.null(svg)) return(figure_missing(title, name, "haplotype_network.svg"))
+    zoom_figure("haplo_net_zoom", svg, title, paste0("anopheles_", name, "_haplotype_network.svg"))
+  })
+
   output$country_network <- renderVisNetwork({
     net <- gene()$country_net
     w <- visNetwork(net$nodes, net$links, main = "Country haplotype-sharing network (COI)",
-                    submain = paste0("Edges show shared haplotypes in one random subsample; ",
-                                     "dashed red edges appeared in fewer than ", 100 * net$stable_cut,
-                                     "% of ", net$n_iter, " subsamples"))
+                    submain = paste0("Edges connect countries sharing a haplotype in at least one of ",
+                                     format(net$n_iter, big.mark = ","), " subsamples; thickness shows ",
+                                     "shared haplotypes in the displayed subsample; dashed red edges ",
+                                     "were recovered in fewer than ", 100 * net$stable_cut, "% of ",
+                                     format(net$n_iter, big.mark = ","), " subsamples"))
 
     # Node x/y were computed by visIgraphLayout() at build time. These are the
     # remaining settings visIgraphLayout() applies: the igraphlayout flag makes
