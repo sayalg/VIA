@@ -11,7 +11,7 @@ conda activate mac_call
 set -euo pipefail
 
 # set the input file
-IN=treemix_in_somalia.gz
+IN=treemix_in.gz
 M=${M:?"set M when submitting, e.g. qsub -v M=2 TreeMix_bs.sh"}
 B=${PBS_ARRAY_INDEX:-1}
 
