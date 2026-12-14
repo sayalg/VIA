@@ -48,7 +48,7 @@ Edit `Input_Files/Genomics_stats.xlsx` and run the build. It needs three sheets:
 | Sheet | What it drives |
 |---|---|
 | `Data Descriptors` | Hover text (`Tool Tip`) for Tajima's D, π and Fst. The longer descriptions are written in `Dashboard/app.R` (`GENO_TEXT`), not in this sheet |
-| `WGS` | The **WGS** map layer, one row per country, drawn as one circle per country |
+| `WGS` | The **WGS** map layer, one row per country, drawn as one circle per country. Optional `Latitude` and `Longitude` columns place a country's circle (decimal degrees); without them it sits inside the country's outline on the map, which can be far from the samples. Somalia has them, because its samples are in the north-west, away from the middle of the map's Somalia |
 | `ddRAD` | The **ddRAD** map layer: a per-site table (with coordinates); below a blank row, a one-line note and a per-region table whose header starts with `Region` (shown in each site's pop-up) |
 
 Columns are found by name (`Tajima`, `FST`, `Sample`…), so fixing a header's spelling is safe. WGS country names must match the `Country` column of the gene metadata and a country name on the map (e.g. `Iran`, `Saudi Arabia`), or that country gets no circle. Each ddRAD site is assigned to a region by the region table's site counts, taken in sheet order; the build warns if a region's sample sizes don't add up. The WGS values come from `Scripts/Genomic_population_statistics.sh`.

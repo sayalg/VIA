@@ -208,11 +208,20 @@ geno_points <- function(kind) {
     return(data.frame(id = paste0("ddrad_", seq_len(nrow(s))), lat = s$lat, lon = s$lon, pi = s$pi, popup = popup))
   }
 
-  # One circle per WGS country, on a point inside its polygon.
-  w  <- geno$wgs
-  cs <- map_layers$country_status
-  i  <- match(norm_country(w$country), norm_country(cs$admin))
-  xy <- sf::st_coordinates(suppressWarnings(sf::st_point_on_surface(sf::st_geometry(cs)[i])))
+  # One circle per WGS country. It goes at the Latitude/Longitude given for it in
+  # the workbook's WGS sheet; a country without them falls back to a point inside
+  # its outline on the map. A country with neither gets no circle.
+  w   <- geno$wgs
+  lat <- if (is.null(w$lat)) rep(NA_real_, nrow(w)) else w$lat
+  lon <- if (is.null(w$lon)) rep(NA_real_, nrow(w)) else w$lon
+  cs  <- map_layers$country_status
+  i   <- match(norm_country(w$country), norm_country(cs$admin))
+  need <- which((is.na(lat) | is.na(lon)) & !is.na(i))
+  if (length(need)) {
+    xy <- sf::st_coordinates(suppressWarnings(sf::st_point_on_surface(sf::st_geometry(cs)[i[need]])))
+    lat[need] <- xy[, "Y"]; lon[need] <- xy[, "X"]
+  }
+  ok <- !is.na(lat) & !is.na(lon)
   popup <- vapply(seq_len(nrow(w)), function(j) geno_popup(
     w$country[j], "Whole-genome sequencing (WGS) &middot; country-wide values",
     stat_table(stat_row("Samples", w$n[j], "Mosquitoes sequenced in this country"),
@@ -221,7 +230,8 @@ geno_points <- function(kind) {
                stat_row("Tajima&#39;s D", fmt_num(w$tajima_d[j], 2), "tajima_d"),
                stat_row("Fst", fmt_num(pmax(w$fst[j], 0), 3), "fst")),
     htmltools::htmlEscape(paste(split_refs(w$source[j]), collapse = "; "))), "")
-  data.frame(id = paste0("wgs_", seq_len(nrow(w))), lat = xy[, "Y"], lon = xy[, "X"], pi = w$pi, popup = popup)
+  pts <- data.frame(id = paste0("wgs_", seq_len(nrow(w))), lat = lat, lon = lon, pi = w$pi, popup = popup)[ok, ]
+  if (nrow(pts)) pts else NULL
 }
 
 # Circles coloured on a yellow-to-red heat scale of nucleotide diversity. Each

@@ -600,15 +600,30 @@ if (file.exists(GENOMICS_XLSX)) {
 
   # ---- WGS ----
   w <- as.data.frame(readxl::read_excel(GENOMICS_XLSX, sheet = "WGS", .name_repair = "unique_quiet"))
+  # Optional "Latitude"/"Longitude" columns: where to draw a country's dot. Without
+  # them the dot sits inside the country's outline on the map, which can be far
+  # from where its samples were collected (or in a different "country" on the map).
+  coord <- function(pattern) {
+    i <- grep(pattern, names(w), ignore.case = TRUE)
+    if (length(i) == 1) suppressWarnings(as.numeric(w[[i]])) else rep(NA_real_, nrow(w))
+  }
   wgs <- data.frame(country  = pick(w, "^(Population|Country)", "WGS"),
                     sites    = pick(w, "Sites", "WGS", TRUE),
                     n        = pick(w, "Sample", "WGS", TRUE),
                     tajima_d = pick(w, "Tajima", "WGS", TRUE),
                     pi       = pick(w, "Diversity|π", "WGS", TRUE),
                     fst      = pick(w, "FST", "WGS", TRUE),
-                    source   = pick(w, "Source", "WGS"))
+                    source   = pick(w, "Source", "WGS"),
+                    lat      = coord("^Lat"),
+                    lon      = coord("^Lon"))
   wgs <- wgs[!is.na(wgs$country) & wgs$country != "", ]
   check_countries(wgs$country, "WGS")
+  half <- xor(is.na(wgs$lat), is.na(wgs$lon)) | (!is.na(wgs$lat) & abs(wgs$lat) > 90) |
+          (!is.na(wgs$lon) & abs(wgs$lon) > 180)
+  if (any(half)) warning(GENOMICS_XLSX, ", sheet WGS: Latitude/Longitude must both be given, as degrees ",
+                         "(lat -90 to 90, lon -180 to 180); ignored for ",
+                         paste(wgs$country[half], collapse = ", "), call. = FALSE)
+  wgs$lat[half] <- NA_real_; wgs$lon[half] <- NA_real_
 
   # ---- ddRAD: site table, note, region table, stacked on one sheet ----
   g <- as.data.frame(readxl::read_excel(GENOMICS_XLSX, sheet = "ddRAD", col_names = FALSE,
