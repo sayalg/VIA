@@ -24,3 +24,7 @@ Do you want to remake a haplotype connectivity map?
 
 Do you want to check your StrainHub sensitivity?
 1. strainhub_sensitivity.R
+
+Do you want to run regression analysis on nucleotide diversity and distance? 
+1. Download "Port_Analysis" or make your own file! 
+2. PortAnalysis.R
